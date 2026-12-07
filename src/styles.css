@@ -114,3 +114,13 @@ input[type=date]{min-height:46px}
 .emo{flex:none;font-size:22px;width:30px;text-align:center}
 .inline-q{color:var(--muted);font-weight:400;font-size:15px}
 .spacer.short{min-height:40px;flex:none}
+.tabs-row{display:flex;align-items:center;gap:8px;padding:6px 16px 10px}
+.tabs-row .tabs{flex:1;min-width:0;padding:0;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);padding-right:18px}
+.add-cat{flex:none;width:42px;height:42px;border-radius:14px;border:1.5px dashed var(--accent);background:transparent;color:var(--accent);font-size:22px;line-height:1;display:grid;place-items:center}
+.add-cat:active{background:var(--soft)}
+.field-wrap{position:relative;height:0}
+.sugg{position:absolute;left:0;right:0;bottom:8px;margin:0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.28);z-index:6;max-height:46vh;overflow:auto}
+.sugg button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;border:0;background:transparent;border-radius:10px;padding:11px 12px;font-size:16px}
+.sugg button:hover,.sugg button.hi{background:var(--soft)}
+.sugg b{color:var(--accent);font-weight:700}
+.sugg small{color:var(--muted);font-size:12.5px;white-space:nowrap}

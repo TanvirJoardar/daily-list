@@ -1,10 +1,11 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, Category, Item } from './supabase'
 import Auth from './Auth'
 import { EMOJIS, UNITS, bn, fmtMoney, fmtQty } from './format'
 import { ItemDialog, PriceDialog, QtyUnit } from './Parts'
 import History from './History'
+import { Suggestion, suggest } from './suggest'
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -37,7 +38,8 @@ function Lists({ session }: { session: Session }) {
       supabase.from('categories').select('*').order('position').order('created_at'),
       supabase.from('items').select('*').order('created_at'),
     ])
-    if (c.error || i.error) { setErr('ডেটা লোড করা যায়নি। ইন্টারনেট ও Supabase সেটআপ দেখুন।'); return }
+    const e = (c.error || i.error) as { message?: string; code?: string } | null
+    if (e) { console.error('Supabase error:', c.error, i.error); setErr(`ডেটা লোড করা যায়নি: ${e.message ?? 'অজানা এরর'}${e.code ? ` (${e.code})` : ''}`); return }
     setErr('')
     setCats(c.data as Category[]); setItems(i.data as Item[])
   }, [])
@@ -97,15 +99,16 @@ function Lists({ session }: { session: Session }) {
         <button role="tab" aria-selected={page === 'history'} className={page === 'history' ? 'on' : ''} onClick={() => setPage('history')}>🧾 হিস্টরি</button>
       </div>
 
-      {page === 'list' && <nav className="tabs" aria-label="ক্যাটাগরি">
+      {page === 'list' && <div className="tabs-row"><nav className="tabs" aria-label="ক্যাটাগরি">
         {cats.map(c => (
           <button key={c.id} className={'tab' + (c.id === active ? ' on' : '')} onClick={() => setActive(c.id)}>
             <span>{c.emoji}</span> {c.name}
             {countOf(c.id) > 0 && <b>{bn(countOf(c.id))}</b>}
           </button>
         ))}
-        <button className="tab add" onClick={() => setEditing('new')}>＋ নতুন লিস্ট</button>
-      </nav>}
+      </nav>
+        <button className="add-cat" onClick={() => setEditing('new')} aria-label="নতুন লিস্ট" title="নতুন লিস্ট">＋</button>
+      </div>}
 
       {err && <p className="err banner" onClick={() => setErr('')}>{err}</p>}
 
@@ -136,10 +139,10 @@ function Lists({ session }: { session: Session }) {
             </>
           )}
           <div className="spacer" />
-          <AddItem cat={cat} me={me} onAdded={load} onError={() => setErr('আইটেম যোগ করা যায়নি।')} />
+          <AddItem cat={cat} me={me} allItems={items} onAdded={load} onError={() => setErr('আইটেম যোগ করা যায়নি।')} />
         </main>
       ) : (
-        <div className="empty"><div>📝</div><p>কোনো লিস্ট নেই। উপরের “নতুন লিস্ট” চাপুন।</p></div>
+        <div className="empty"><div>📝</div><p>কোনো লিস্ট নেই। উপরের ＋ বাটন চেপে নতুন লিস্ট বানান।</p></div>
       )}
 
       {pricing && <PriceDialog item={pricing} onSave={p => confirmBuy(pricing, p)} onSkip={() => confirmBuy(pricing, null)} onClose={() => setPricing(null)} />}
@@ -174,11 +177,32 @@ function Row({ item, onToggle, onEdit, onDelete }: { item: Item; onToggle: (i: I
   )
 }
 
-function AddItem({ cat, me, onAdded, onError }: { cat: Category; me: string; onAdded: () => void; onError: () => void }) {
+function AddItem({ cat, me, allItems, onAdded, onError }: { cat: Category; me: string; allItems: Item[]; onAdded: () => void; onError: () => void }) {
   const [name, setName] = useState('')
   const [qty, setQty] = useState('')
   const [unit, setUnit] = useState(UNITS[0])
   const [open, setOpen] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const [hi, setHi] = useState(-1)
+  const sugg = useMemo(() => (focus ? suggest(name, allItems, cat) : []), [name, focus, allItems, cat])
+
+  function pick(sg: Suggestion) {
+    setName(sg.name); setHi(-1)
+    if (cat.has_units && sg.unit) { setQty(String(sg.qty ?? 1)); setUnit(sg.unit); setOpen(true) }
+  }
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (!sugg.length) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => (h + 1) % sugg.length) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => (h <= 0 ? sugg.length - 1 : h - 1)) }
+    else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(sugg[hi]) }
+    else if (e.key === 'Escape') setFocus(false)
+  }
+  const mark = (n: string) => {
+    const i = n.toLowerCase().indexOf(name.trim().toLowerCase())
+    if (i < 0) return n
+    const L = name.trim().length
+    return <>{n.slice(0, i)}<b>{n.slice(i, i + L)}</b>{n.slice(i + L)}</>
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -190,7 +214,7 @@ function AddItem({ cat, me, onAdded, onError }: { cat: Category; me: string; onA
       unit: cat.has_units && n != null && !isNaN(n) ? unit : null,
     })
     if (error) onError()
-    setName(''); setQty(''); onAdded()
+    setName(''); setQty(''); setHi(-1); onAdded()
   }
 
   const preview = cat.has_units && qty !== '' && !isNaN(Number(qty)) ? fmtQty(Number(qty), unit) : ''
@@ -198,8 +222,22 @@ function AddItem({ cat, me, onAdded, onError }: { cat: Category; me: string; onA
   return (
     <form className="add" onSubmit={submit}>
       {cat.has_units && open && <QtyUnit qty={qty} unit={unit} setQty={setQty} setUnit={setUnit} />}
+      <div className="field-wrap">
+        {sugg.length > 0 && (
+          <ul className="sugg" role="listbox" onMouseDown={e => e.preventDefault()}>
+            {sugg.map((sg, i) => (
+              <li key={sg.name}>
+                <button type="button" role="option" aria-selected={i === hi} className={i === hi ? 'hi' : ''} onClick={() => pick(sg)}>
+                  <span className="sg-name">{mark(sg.name)}</span>
+                  <small>{sg.tag === 'history' ? '↺ আগে ছিল' : ''}{cat.has_units && sg.unit ? `${sg.tag === 'history' ? ' · ' : ''}${sg.qty ?? 1} ${sg.unit}` : ''}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <div className="field">
-        <input value={name} onChange={e => setName(e.target.value)} placeholder={`${cat.name}-এ কী যোগ করবেন?`} maxLength={80} enterKeyHint="done" />
+        <input value={name} onChange={e => { setName(e.target.value); setHi(-1) }} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 120)} onKeyDown={onKey} autoComplete="off" placeholder={`${cat.name}-এ কী যোগ করবেন?`} maxLength={80} enterKeyHint="done" />
         {cat.has_units && (
           <button type="button" className={'qbtn' + (open || qty ? ' on' : '')} onClick={() => setOpen(o => !o)} aria-label="পরিমাণ ও ইউনিট">
             {preview || '⚖︎'}
